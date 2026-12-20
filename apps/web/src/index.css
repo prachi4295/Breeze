@@ -1,0 +1,61 @@
+@import "tailwindcss";
+@import "./styles/texture.css";
+
+/*
+ * Crochet Studio AI Design System Tokens
+ * Palette strictly follows WCAG AA contrast guidelines:
+ * Charcoal (#343239) is used for body and heading text.
+ * Pastels are used for surfaces, borders, and accents — never body text.
+ */
+@theme {
+  --color-ivory: #fff9f2;
+  --color-cream: #f7efe5;
+  --color-dusty-rose: #d99ba6;
+  --color-muted-pink: #ebc6cc;
+  --color-lavender: #dcd4ef;
+  --color-sage: #c7d4c0;
+  --color-charcoal: #343239;
+  --color-charcoal-muted: #524e59;
+
+  --font-sans: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+}
+
+:root {
+  color-scheme: light;
+  background-color: #fff9f2;
+  color: #343239;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: #fff9f2;
+  color: #343239;
+  margin: 0;
+  min-height: 100vh;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+}
+
+/* Visible, accessible keyboard focus ring */
+:focus-visible {
+  outline: 2px solid #343239;
+  outline-offset: 2px;
+}
+
+/* Respect prefers-reduced-motion globally */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,337 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Crochet Studio AI — AWS Infrastructure Skeleton (crochet-studio-dev).
+  NOT DEPLOYED and NOT VERIFIED IN AWS. Contains zero account-specific IDs or ARNs.
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Default: http://localhost:5173
+    Description: Comma-separated origins allowed by HTTP API CORS and S3 CORS.
+  BedrockRegion:
+    Type: String
+    Default: ''
+    Description: AWS region for Amazon Bedrock (leave empty until enabled in Prompt 5+).
+  BedrockModelId:
+    Type: String
+    Default: ''
+    Description: Amazon Bedrock model identifier (leave empty until configured).
+  BudgetLimitUSD:
+    Type: Number
+    Default: 10
+    Description: Monthly cost budget threshold in USD for alarm notifications.
+  BudgetAlertEmail:
+    Type: String
+    Description: Email address to receive AWS Budgets alerts (supply at deploy time).
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Timeout: 10
+    MemorySize: 256
+    Architectures: [arm64]
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref CrochetStudioTable
+        MEDIA_BUCKET: !Ref CrochetStudioMediaBucket
+        STAGE: !Ref Stage
+        BEDROCK_REGION: !Ref BedrockRegion
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+
+Resources:
+  # Single-table DynamoDB (PK, SK, GSI1PK/SK, GSI2PK/SK, on-demand, PITR, TTL, SSE)
+  CrochetStudioTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub crochet-studio-${Stage}
+      BillingMode: PAY_PER_REQUEST
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  # Private S3 bucket for attachments and design images (block all public access, SSE, CORS, lifecycle)
+  CrochetStudioMediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: !Ref AllowedOrigins
+            AllowedMethods: [GET, PUT, HEAD]
+            AllowedHeaders: ['content-type', 'x-amz-checksum-sha256']
+            MaxAge: 300
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 3
+          - Id: ExpireTemporaryUploads
+            Status: Enabled
+            Prefix: tmp/
+            ExpirationInDays: 7
+
+  # Cognito User Pool (RBAC via groups ONLY — no custom role attribute)
+  CrochetStudioUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub crochet-studio-${Stage}-users
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+
+  CrochetStudioUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub crochet-studio-${Stage}-web
+      UserPoolId: !Ref CrochetStudioUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
+  # Cognito RBAC groups (self-signup may only join "customer"; role changes are strictly server-side)
+  CustomerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: customer
+      Description: Standard customer / maker role (default for self-signup)
+      UserPoolId: !Ref CrochetStudioUserPool
+      Precedence: 40
+
+  SellerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: seller
+      Description: Verified marketplace seller (grants Seller Portal access)
+      UserPoolId: !Ref CrochetStudioUserPool
+      Precedence: 30
+
+  SupportGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: support
+      Description: Customer support moderation role
+      UserPoolId: !Ref CrochetStudioUserPool
+      Precedence: 20
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admin
+      Description: Platform administrator role
+      UserPoolId: !Ref CrochetStudioUserPool
+      Precedence: 10
+
+  # API Gateway HTTP API with Cognito JWT authorizer, CORS, and stage throttling
+  CrochetStudioHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref Stage
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+      CorsConfiguration:
+        AllowMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS]
+        AllowHeaders: [authorization, content-type]
+        AllowOrigins: !Ref AllowedOrigins
+      Auth:
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: $request.header.Authorization
+            JwtConfiguration:
+              issuer: !Sub https://cognito-idp.${AWS::Region}.amazonaws.com/${CrochetStudioUserPool}
+              audience:
+                - !Ref CrochetStudioUserPoolClient
+
+  # Explicit CloudWatch log groups with retention
+  HealthFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/crochet-studio-${Stage}-health
+      RetentionInDays: 14
+
+  MeFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/crochet-studio-${Stage}-me
+      RetentionInDays: 14
+
+  # Public GET /health Lambda (least-privilege — logs only)
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub crochet-studio-${Stage}-health
+      CodeUri: ./dist
+      Handler: health.handler
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: !GetAtt HealthFunctionLogGroup.Arn
+      Events:
+        GetHealth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CrochetStudioHttpApi
+            Path: /health
+            Method: GET
+
+  # Authenticated GET /me Lambda (least-privilege — logs only)
+  MeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub crochet-studio-${Stage}-me
+      CodeUri: ./dist
+      Handler: me.handler
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource: !GetAtt MeFunctionLogGroup.Arn
+      Events:
+        GetMe:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CrochetStudioHttpApi
+            Path: /me
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+
+  # CloudWatch alarms for Lambda errors
+  HealthFunctionErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub crochet-studio-${Stage}-health-errors
+      AlarmDescription: Triggers when GET /health Lambda records errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref HealthFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  MeFunctionErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub crochet-studio-${Stage}-me-errors
+      AlarmDescription: Triggers when GET /me Lambda records errors.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref MeFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  # Monthly AWS Budget Alarm (parameterized email)
+  MonthlyCostBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub crochet-studio-${Stage}-monthly-budget
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref BudgetLimitUSD
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Ref BudgetAlertEmail
+
+Outputs:
+  HttpApiUrl:
+    Description: Base URL for the Crochet Studio HTTP API
+    Value: !Sub https://${CrochetStudioHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}
+  UserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref CrochetStudioUserPool
+  UserPoolClientId:
+    Description: Cognito User Pool App Client ID
+    Value: !Ref CrochetStudioUserPoolClient
+  TableName:
+    Description: Single-table DynamoDB table name
+    Value: !Ref CrochetStudioTable
+  MediaBucketName:
+    Description: Private S3 media bucket name
+    Value: !Ref CrochetStudioMediaBucket

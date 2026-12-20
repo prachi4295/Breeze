@@ -1,0 +1,21 @@
+/*
+ * Self-hosted font tokens & subtle crochet-inspired CSS/SVG texture.
+ * No external font CDN is used.
+ */
+
+.crochet-texture {
+  background-color: #fff9f2;
+  background-image: url("data:image/svg+xml,%3Csvg width='36' height='24' viewBox='0 0 36 24' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 18 Q9 6 18 18 Q27 6 36 18' fill='none' stroke='%23d99ba6' stroke-opacity='0.14' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M-9 6 Q0 -6 9 6 Q18 -6 27 6 Q36 -6 45 6' fill='none' stroke='%23dcd4ef' stroke-opacity='0.18' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-size: 36px 24px;
+}
+
+.crochet-divider {
+  height: 1px;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(52, 50, 57, 0.2) 0,
+    rgba(52, 50, 57, 0.2) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
