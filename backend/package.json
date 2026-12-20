@@ -4,14 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/handlers/health.ts src/handlers/me.ts src/handlers/validatePattern.ts src/handlers/aiGeneratePattern.ts src/handlers/designs.ts src/handlers/sellerAuthz.ts --bundle --platform=node --target=node24 --format=esm --outdir=dist --out-extension:.js=.mjs",
+    "build": "esbuild src/handlers/health.ts src/handlers/me.ts src/handlers/validatePattern.ts src/handlers/aiGeneratePattern.ts src/handlers/designs.ts src/handlers/sellerAuthz.ts src/server/index.ts --bundle --platform=node --target=node24 --format=esm --outdir=dist --out-extension:.js=.mjs --external:pg-native",
+    "start": "node dist/server/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
     "@crochet-studio/shared": "0.1.0",
+    "pg": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/pg": "8.23.1",
     "esbuild": "0.28.2"
   }
 }

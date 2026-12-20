@@ -39,6 +39,12 @@ Last updated: 2026-12-20
   - `apps/web/src/pages/MarketplacePage.tsx`: multi-vendor catalog, category filters, gift wrap & note options, exact INR integer paise total, demo mock checkout.
   - `apps/web/src/pages/MyOrdersPage.tsx`: buyer order tracking, role-gated transitions via shared order state machine, gift note view, order messaging thread.
   - `apps/web/src/pages/SellerPortalPage.tsx`: listing pause/activate toggle, role-gated seller fulfillment transitions, buyer reply thread.
+- **EC2 + RDS (PostgreSQL) + S3 Backend Server (`backend/src/server/`):**
+  - `backend/db/schema.sql`: complete PostgreSQL schema (users, patterns, projects, learning_progress, seller_applications, products, orders, order_status_history, order_messages, notifications, rate_limits) using `BIGINT` integer paise (`currency = 'INR'`).
+  - `backend/src/server/security.ts` + `security.test.ts`: pure `node:crypto` `scrypt` password hashing & HS256 JWT sign/verify (`timingSafeEqual`).
+  - `backend/src/server/index.ts`: lightweight `node:http` + `pg` API server (`/health`, `/auth/signup`, `/auth/login`, `/me`, `/patterns/validate`, `/projects`, `/marketplace/products`, `/seller-applications`, `/admin/seller-applications/:id/approve`).
+  - `backend/deploy/nginx.conf.example` & `backend/deploy/EC2_RDS_S3_SETUP.md`: complete setup guide using **only** EC2, RDS, and S3.
+  - **NOT DEPLOYED / NOT VERIFIED ON AWS EC2/RDS** (awaiting user's EC2/RDS instance & `DATABASE_URL`).
 - **Final Audit, Demo Script & Seed Script:**
   - `docs/DEMO_SCRIPT.md`: 5-minute walkthrough, known limitations list, exact SAM deploy/rollback/`sam delete` commands, Amplify Hosting frontend-only guide, and monthly AWS cost estimate.
   - `backend/scripts/seedDemo.ts`: dry-run demo seed item generator (`DEMO_FIXTURE` labelled).
